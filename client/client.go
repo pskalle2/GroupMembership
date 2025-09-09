@@ -61,7 +61,7 @@ func main() {
 
 			var response GrepResponse
 			// Call the remote Grep method.
-			err = client.Call("GrepService.Grep", request, &response)
+			err = client.Call("GrepRPCService.Grep", request, &response)
 			if err != nil {
 				log.Printf("Error calling RPC on %s: %v", address, err)
 				return

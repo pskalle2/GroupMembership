@@ -6,6 +6,7 @@ import (
 	"net/rpc" //RPC package
 	"os/exec" //to execute shell commands
 	"fmt" //string manipulation
+	"path/filepath" //for locating the log files in the VM directory
 )
 
 // GrepReq defines the structure for a grep request. Allows client to send any option of grep arguments.
@@ -27,8 +28,18 @@ the grep command, and will use net/rpc to send the response back to the client.
 */
 func (g *GrepRPCService) Grep(req *GrepReq, res *GrepResp) error {
 	log.Printf("Recieved grep request with args: %v", req.SearchPattern)
-
-	cmd := exec.Command("grep", req.SearchPattern, "data.txt")
+	logFiles, err := filepath.Glob("machine.*.log")
+	if err != nil {
+		log.Printf("Error finding log files: %v", err)
+		return fmt.Errorf("error finding log files: %v", err)
+	}
+	if len(logFiles) == 0 {
+		log.Printf("No log files found matching pattern")
+		res.Result = ""
+		return nil
+	}
+	args := append(req.SearchPattern, logFiles...)
+	cmd := exec.Command("grep", args...)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		if exitError, ok := err.(*exec.ExitError); ok {
@@ -43,7 +54,6 @@ func (g *GrepRPCService) Grep(req *GrepReq, res *GrepResp) error {
 	res.Result = string(output)
 	return nil
 }
-
 
 func main() {
 	serve_ := rpc.NewServer()
