@@ -1,0 +1,79 @@
+package main
+
+import (
+	"fmt"
+	"log"
+	"net/rpc"
+	"os"
+	"strconv"
+	"sync"
+)
+
+// GrepRequest defines the structure for a grep request.
+type GrepRequest struct {
+	GrepArgs []string
+}
+
+// GrepResponse defines the structure for a grep response.
+type GrepResponse struct {
+	Output string
+}
+
+func main() {
+	if len(os.Args) < 3 {
+		log.Fatalf("Usage: go run client.go <n> <grep_options_and_pattern>")
+	}
+	n, err := strconv.Atoi(os.Args[1])
+	grepArgs := os.Args[2:]
+	if err != nil {
+		log.Fatalf("Invalid number provided for n: %v", err)
+	}
+	if n <= 5 {
+		log.Fatalf("n must be greater than 5")
+	}
+
+	const serverPort = "43000"
+
+	var serverAddresses = make([]string, n)
+	for i := range serverAddresses {
+		vmNum := strconv.Itoa(i + 1)
+		if i+1 < 10 {
+			vmNum = "0" + vmNum
+		}
+		serverAddresses[i] = "fa25-cs425-78" + vmNum + ".cs.illinois.edu:" + serverPort
+	}
+
+	var wg sync.WaitGroup
+	request := &GrepRequest{GrepArgs: grepArgs}
+
+	// Iterate over all server addresses and query them concurrently.
+	for _, addr := range serverAddresses {
+		wg.Add(1)
+		go func(address string) {
+			defer wg.Done()
+			// Establish a connection to the RPC server.
+			client, err := rpc.Dial("tcp", address)
+			if err != nil {
+				log.Printf("Failed to connect to %s: %v", address, err)
+				return
+			}
+			defer client.Close()
+
+			var response GrepResponse
+			// Call the remote Grep method.
+			err = client.Call("GrepService.Grep", request, &response)
+			if err != nil {
+				log.Printf("Error calling RPC on %s: %v", address, err)
+				return
+			}
+
+			// Print the result if there is any output.
+			if response.Output != "" {
+				fmt.Printf("--- Results from %s ---\n%s\n", address, response.Output)
+			}
+		}(addr)
+	}
+
+	// Wait for all goroutines to finish.
+	wg.Wait()
+}
