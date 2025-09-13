@@ -1,12 +1,13 @@
 package main
 
 import (
-	"log" //logging
-	"net" //for TCP connections
-	"net/rpc" //RPC package
-	"os/exec" //to execute shell commands
-	"fmt" //string manipulation
-	"path/filepath" //for locating the log files in the VM directory
+	"fmt"                 //string manipulation
+	"log"                 //logging
+	"net"                 //for TCP connections
+	"net/rpc"             //RPC package
+	"os/exec"             //to execute shell commands
+	"path/filepath"
+	"strings"
 )
 
 // GrepReq defines the structure for a grep request. Allows client to send any option of grep arguments.
@@ -22,36 +23,35 @@ type GrepResp struct {
 // GrepRPCService defines the RPC service that handles grep commands.
 type GrepRPCService struct{}
 
-/* func (g *GrepRPCService) Grep(...): This function will take in data from the client and fill the 
-GrepReq struct with this data. Then, the function will fill the GrepResp struct with the output of 
-the grep command, and will use net/rpc to send the response back to the client. 
+/* func (g *GrepRPCService) Grep(...): This function will take in data from the client and fill the
+GrepReq struct with this data. Then, the function will fill the GrepResp struct with the output of
+the grep command, and will use net/rpc to send the response back to the client.
 */
 func (g *GrepRPCService) Grep(req *GrepReq, res *GrepResp) error {
-	log.Printf("Recieved grep request with args: %v", req.SearchPattern)
-	logFiles, err := filepath.Glob("machine.*.log")
+	logFiles, err := filepath.Glob("*.log")
 	if err != nil {
-		log.Printf("Error finding log files: %v", err)
 		return fmt.Errorf("error finding log files: %v", err)
 	}
-	if len(logFiles) == 0 {
-		log.Printf("No log files found matching pattern")
-		res.Result = ""
-		return nil
-	}
-	args := append(req.SearchPattern, logFiles...)
-	cmd := exec.Command("grep", args...)
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		if exitError, ok := err.(*exec.ExitError); ok {
-			if exitError.ExitCode() == 1 {
-				res.Result = ""
-				return nil
+	var results []string
+	for _, logFile := range logFiles {
+		args := append(req.SearchPattern, logFile)
+		cmd := exec.Command("grep", args...)
+		output, err := cmd.CombinedOutput()
+		if err != nil {
+			if exitError, ok := err.(*exec.ExitError); ok {
+				if exitError.ExitCode() == 1 {
+					continue // No matches in this file
+				}
+			} else {
+				log.Printf("Error executing grep on %s: %v", logFile, err)
+				continue
 			}
 		}
-		log.Printf("Error executing grep command: %v", err)
-		return fmt.Errorf("error executing grep command: %v", err)
+		if len(output) > 0 {
+			results = append(results, fmt.Sprintf("--- %s ---\n%s", logFile, string(output)))
+		}
 	}
-	res.Result = string(output)
+	res.Result = strings.Join(results, "\n")
 	return nil
 }
 
