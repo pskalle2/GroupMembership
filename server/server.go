@@ -30,11 +30,11 @@ the grep command, and will use net/rpc to send the response back to the client.
 func (g *GrepRPCService) Grep(req *GrepReq, res *GrepResp) error {
 	logFiles, err := filepath.Glob("*.log")
 	if err != nil {
-		return fmt.Errorf("error finding log files: %v", err)
+		res.Result = fmt.Sprintf("Error finding log files: %v", err)
+		return err
 	}
 	if len(logFiles) == 0 {
-		log.Println("No log files found matching the pattern.")
-		res.Result = ""
+		res.Result = "No log files matching '*.log' found."
 		return nil
 	}
 	var results []string
@@ -48,15 +48,20 @@ func (g *GrepRPCService) Grep(req *GrepReq, res *GrepResp) error {
 					continue
 				}
 			} else {
-				log.Printf("Error executing grep on %s: %v", logFile, err)
-				continue
+				errorMsg := fmt.Sprintf("Error executing grep on %s: %v\n%s", logFile, err, string(output))
+				results = append(results, errorMsg)
 			}
+			continue
 		}
 		if len(output) > 0 {
 			results = append(results, fmt.Sprintf("--- %s ---\n%s", logFile, string(output)))
 		}
 	}
-	res.Result = strings.Join(results, "\n")
+	if len(results) > 0 {
+		res.Result = strings.Join(results, "\n")
+	} else {
+		res.Result = "Grep ran successfully but found no matches."
+	}
 	return nil
 }
 
