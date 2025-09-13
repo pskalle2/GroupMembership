@@ -69,7 +69,7 @@ func main() {
 
 			// Print the result if there is any output.
 			if response.Result != "" {
-				fmt.Printf("--- Results from %s ---\n%s\n", address, response.Output)
+				fmt.Printf("--- Results from %s ---\n%s\n", address, response.Result)
 			}
 		}(addr)
 	}
