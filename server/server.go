@@ -32,6 +32,11 @@ func (g *GrepRPCService) Grep(req *GrepReq, res *GrepResp) error {
 	if err != nil {
 		return fmt.Errorf("error finding log files: %v", err)
 	}
+	if len(logFiles) == 0 {
+		log.Println("No log files found matching the pattern.")
+		res.Result = ""
+		return nil
+	}
 	var results []string
 	for _, logFile := range logFiles {
 		args := append(req.SearchPattern, logFile)
@@ -40,7 +45,7 @@ func (g *GrepRPCService) Grep(req *GrepReq, res *GrepResp) error {
 		if err != nil {
 			if exitError, ok := err.(*exec.ExitError); ok {
 				if exitError.ExitCode() == 1 {
-					continue // No matches in this file
+					continue
 				}
 			} else {
 				log.Printf("Error executing grep on %s: %v", logFile, err)

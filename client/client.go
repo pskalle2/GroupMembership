@@ -11,12 +11,12 @@ import (
 
 // GrepRequest defines the structure for a grep request.
 type GrepRequest struct {
-	GrepArgs []string
+	SearchPattern []string
 }
 
 // GrepResponse defines the structure for a grep response.
 type GrepResponse struct {
-	Output string
+	Result string
 }
 
 func main() {
@@ -44,7 +44,7 @@ func main() {
 	}
 
 	var wg sync.WaitGroup
-	request := &GrepRequest{GrepArgs: grepArgs}
+	request := &GrepRequest{SearchPattern: grepArgs}
 
 	// Iterate over all server addresses and query them concurrently.
 	for _, addr := range serverAddresses {
@@ -68,7 +68,7 @@ func main() {
 			}
 
 			// Print the result if there is any output.
-			if response.Output != "" {
+			if response.Result != "" {
 				fmt.Printf("--- Results from %s ---\n%s\n", address, response.Output)
 			}
 		}(addr)
