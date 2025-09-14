@@ -7,6 +7,7 @@ import (
 	"os"
 	"strconv"
 	"sync"
+	"time"
 )
 
 // GrepRequest defines the structure for a grep request.
@@ -45,6 +46,7 @@ func main() {
 
 	var wg sync.WaitGroup
 	request := &GrepRequest{SearchPattern: grepArgs}
+	clock_start := time.Now()
 
 	// Iterate over all server addresses and query them concurrently.
 	for _, addr := range serverAddresses {
@@ -76,4 +78,6 @@ func main() {
 
 	// Wait for all goroutines to finish.
 	wg.Wait()
+	clock_end := time.Now()
+	fmt.Printf("Total time taken: %v\n", clock_end.Sub(clock_start))
 }
