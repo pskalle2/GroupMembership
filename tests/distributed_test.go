@@ -8,21 +8,39 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"flag"
+	"strconv"
 )
 
-// The server addresses are hardcoded to match the client.
-var serverAddresses = []string{
-	"fa25-cs425-7801.cs.illinois.edu",
-	"fa25-cs425-7802.cs.illinois.edu",
-	"fa25-cs425-7803.cs.illinois.edu",
-	"fa25-cs425-7804.cs.illinois.edu",
-	"fa25-cs425-7805.cs.illinois.edu",
-	"fa25-cs425-7806.cs.illinois.edu",
-	"fa25-cs425-7807.cs.illinois.edu",
-	"fa25-cs425-7808.cs.illinois.edu",
-	"fa25-cs425-7809.cs.illinois.edu",
-	"fa25-cs425-7810.cs.illinois.edu",
+var numVMs = flag.Int("numVMs", 10, "number of VMs to test")
+var remoteUser = flag.String("remoteUser", "", "remote SSH username (required)")
+
+
+var serverAddresses []string
+
+func TestMain(m *testing.M) {
+	flag.Parse()
+	if *remoteUser == "" {
+        fmt.Fprintln(os.Stderr, "Error: -remoteUser flag is required. Specify your remote SSH username (your netid).")
+        os.Exit(2)
+    }
+
+	if *numVMs < 5 {
+		fmt.Fprintln(os.Stderr, "Error: -numVMs flag must be at least 5.")
+		os.Exit(2)
+	}
+
+	serverAddresses = make([]string, *numVMs)
+	for i := 0; i < *numVMs; i++ {
+		vmNum := strconv.Itoa(i + 1)
+		if i+1 < 10 {
+			vmNum = "0" + vmNum
+		}
+		serverAddresses[i] = "fa25-cs425-78" + vmNum + ".cs.illinois.edu"
+	}
+	os.Exit(m.Run())
 }
+
 
 // A map to hold the log content for each server.
 var logFileContents = make(map[string]string)
@@ -69,7 +87,7 @@ func TestDistributedGrep(t *testing.T) {
 		{"Somewhat frequent pattern", "SOMEWHAT_FREQUENT_PATTERN"},
 		{"Pattern in one log", "UNIQUE_TO_LOG_1"},
 		{"Pattern in some logs", "PATTERN_IN_FIRST_THREE"},
-		{"Pattern in all logs", "THIS_IS_IN_EVERY_LOG_HELLO"},
+		{"Pattern in all logs", "THIS_IS_IN_EVERY_LOG"},
 		{"Pattern not found", "THIS_PATTERN_DOES_NOT_EXIST"},
 	}
 
@@ -77,13 +95,12 @@ func TestDistributedGrep(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			clientPath := "../client/client.go"
-			cmd := exec.Command("go", "run", clientPath, "10", tc.pattern)
+			cmd := exec.Command("go", "run", clientPath, strconv.Itoa(*numVMs), tc.pattern)
 			output, err := cmd.CombinedOutput()
 			if err != nil {
 				t.Fatalf("Failed to execute client: %v\nOutput:\n%s", err, string(output))
 			}
 
-			// --- NEW: Detailed Verification Logic ---
 			expectedServers := getExpectedServers(tc.pattern)
 			actualServers := make(map[string]bool)
 
@@ -94,7 +111,7 @@ func TestDistributedGrep(t *testing.T) {
 				if len(block) == 0 {
 					continue
 				}
-				// Extract hostname from a line like "fa25-cs425-7801.cs.illinois.edu:43000 ---\n..."
+				// Extract hostname from a line
 				parts := strings.Fields(block)
 				if len(parts) == 0 {
 					continue
@@ -147,14 +164,11 @@ func setupLogFiles(t *testing.T) {
 	}
 	keyPath := filepath.Join(homeDir, ".ssh", "id_ed25519")
 
-	// Define the remote username
-	remoteUser := "pskalle2"
-
 	var wg sync.WaitGroup
 	for i, addr := range serverAddresses {
 		// Generate the log content.
 		var contentBuilder strings.Builder
-		contentBuilder.WriteString("THIS_IS_IN_EVERY_LOG_HELLO\n")
+		contentBuilder.WriteString("THIS_IS_IN_EVERY_LOG\n")
 		contentBuilder.WriteString("COMMON_PATTERN_IN_ALL_LOGS\n")
 		if i < 5 {
 			contentBuilder.WriteString("SOMEWHAT_FREQUENT_PATTERN\n")
@@ -169,7 +183,7 @@ func setupLogFiles(t *testing.T) {
 			contentBuilder.WriteString("RARE_PATTERN_IN_LOG_5\n")
 		}
 		// Add some random lines.
-		for j := 0; j < 10; j++ {
+		for j := 0; j < *numVMs; j++ {
 			contentBuilder.WriteString(fmt.Sprintf("Random line %d on server %d\n", j, i+1))
 		}
 		logFileContents[addr] = contentBuilder.String()
@@ -179,7 +193,7 @@ func setupLogFiles(t *testing.T) {
 		go func(address, content string) {
 			defer wg.Done()
 
-			fullAddress := fmt.Sprintf("%s@%s", remoteUser, address)
+			fullAddress := fmt.Sprintf("%s@%s", *remoteUser, address)
 			id := address
 			if idx := strings.LastIndex(address, "-"); idx != -1 {
 				part := address[idx+1:]
