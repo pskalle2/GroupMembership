@@ -51,7 +51,7 @@ func TestDistributedGrep(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			// Path to the client executable.
-			clientPath := "../client/client,go"
+			clientPath := "../client/client.go"
 			cmd := exec.Command("go", "run", clientPath, "10", tc.pattern)
 			output, err := cmd.CombinedOutput()
 			if err != nil {
