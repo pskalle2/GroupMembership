@@ -8,16 +8,12 @@ Please make sure that you have Go installed on your local machine.
 
 Please clone this github repository to your local machine. Additionally, please clone this repository into another virtual machines that you are using via any method of choice (such as SSHing and running git clone directly on each VM).
 
-In the file [./start_servers.sh](./start_servers.sh) of your local machine, please replace line 19 with your netid so it looks like the following:
-```
-REMOTE_USER="yournetid"
-```
 
 Then, from your local machine, please open up the terminal in the MP1 directory. Then, run the following commands:
 
 ```
 chmod +x start_servers.sh 
-./start_servers.sh
+./start_servers.sh <netid>
 ```
 
 Now, the server.go files should be running on all 10 VMs. You can proceed to doing testing and manual user inputs, both of which are described in the sections below.
@@ -25,9 +21,9 @@ Now, the server.go files should be running on all 10 VMs. You can proceed to doi
 ## Testing
 
 Run the following command from your local machine terminal in the MP1 directory:
-
+Your netid is required for the remoteUser parameter and numVMs defaults to 10 if no value is given.
 ```
-go test -v -count=1 ./tests
+go test -v -count=1 ./tests -remoteUser=<netid> -numVMs=<int>
 ```
 
 You terminal will output the PASS/FAIL results for the 7 distributed test cases across all 10 VMs.
