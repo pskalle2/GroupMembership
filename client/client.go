@@ -11,12 +11,12 @@ import (
 )
 
 // GrepRequest defines the structure for a grep request.
-type GrepRequest struct {
+type GrepReq struct {
 	SearchPattern []string
 }
 
 // GrepResponse defines the structure for a grep response.
-type GrepResponse struct {
+type GrepResp struct {
 	Result string
 }
 
@@ -45,7 +45,7 @@ func main() {
 	}
 
 	var wg sync.WaitGroup
-	request := &GrepRequest{SearchPattern: grepArgs}
+	request := &GrepReq{SearchPattern: grepArgs}
 	clock_start := time.Now()
 
 	// Iterate over all server addresses and query them concurrently.
@@ -61,7 +61,7 @@ func main() {
 			}
 			defer client.Close()
 
-			var response GrepResponse
+			var response GrepResp
 			// Call the remote Grep method.
 			err = client.Call("GrepRPCService.Grep", request, &response)
 			if err != nil {
