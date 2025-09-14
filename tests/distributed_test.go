@@ -2,9 +2,9 @@ package tests
 
 import (
 	"fmt"
-    "os"
+	"os"
 	"os/exec"
-    "path/filepath"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -27,6 +27,33 @@ var serverAddresses = []string{
 // A map to hold the log content for each server.
 var logFileContents = make(map[string]string)
 
+// getExpectedServers returns a set of hostnames that should contain the given pattern.
+// This is the source of truth for our tests.
+func getExpectedServers(pattern string) map[string]bool {
+	expected := make(map[string]bool)
+	switch pattern {
+	case "RARE_PATTERN_IN_LOG_5":
+		expected[serverAddresses[4]] = true // Corresponds to vm-05
+	case "COMMON_PATTERN_IN_ALL_LOGS", "THIS_IS_IN_EVERY_LOG":
+		for _, addr := range serverAddresses {
+			expected[addr] = true
+		}
+	case "SOMEWHAT_FREQUENT_PATTERN":
+		for i := 0; i < 5; i++ {
+			expected[serverAddresses[i]] = true // First 5 servers
+		}
+	case "UNIQUE_TO_LOG_1":
+		expected[serverAddresses[0]] = true // Corresponds to vm-01
+	case "PATTERN_IN_FIRST_THREE":
+		for i := 0; i < 3; i++ {
+			expected[serverAddresses[i]] = true // First 3 servers
+		}
+	case "THIS_PATTERN_DOES_NOT_EXIST":
+		// No servers are expected to have this pattern.
+	}
+	return expected
+}
+
 // TestDistributedGrep is the main test function.
 func TestDistributedGrep(t *testing.T) {
 	// Step 1: Generate and distribute log files to all servers.
@@ -34,23 +61,21 @@ func TestDistributedGrep(t *testing.T) {
 
 	// Step 2: Define the test cases.
 	testCases := []struct {
-		name          string
-		pattern       string
-		expectedCount int // Number of servers expected to have a match.
+		name    string
+		pattern string
 	}{
-		{"Rare pattern", "RARE_PATTERN_IN_LOG_5", 1},
-		{"Frequent pattern", "COMMON_PATTERN_IN_ALL_LOGS", 10},
-		{"Somewhat frequent pattern", "SOMEWHAT_FREQUENT_PATTERN", 5},
-		{"Pattern in one log", "UNIQUE_TO_LOG_1", 1},
-		{"Pattern in some logs", "PATTERN_IN_FIRST_THREE", 3},
-		{"Pattern in all logs", "THIS_IS_IN_EVERY_LOG", 10},
-		{"Pattern not found", "THIS_PATTERN_DOES_NOT_EXIST", 0},
+		{"Rare pattern", "RARE_PATTERN_IN_LOG_5"},
+		{"Frequent pattern", "COMMON_PATTERN_IN_ALL_LOGS"},
+		{"Somewhat frequent pattern", "SOMEWHAT_FREQUENT_PATTERN"},
+		{"Pattern in one log", "UNIQUE_TO_LOG_1"},
+		{"Pattern in some logs", "PATTERN_IN_FIRST_THREE"},
+		{"Pattern in all logs", "THIS_IS_IN_EVERY_LOG_HELLO"},
+		{"Pattern not found", "THIS_PATTERN_DOES_NOT_EXIST"},
 	}
 
 	// Step 3: Run the test cases.
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			// Path to the client executable.
 			clientPath := "../client/client.go"
 			cmd := exec.Command("go", "run", clientPath, "10", tc.pattern)
 			output, err := cmd.CombinedOutput()
@@ -58,15 +83,56 @@ func TestDistributedGrep(t *testing.T) {
 				t.Fatalf("Failed to execute client: %v\nOutput:\n%s", err, string(output))
 			}
 
-			// Verify the output.
-			matches := 0
-			for block := range strings.SplitSeq(string(output), "--- Results from") {
-				if strings.Contains(block, tc.pattern) {
-					matches++
+			// --- NEW: Detailed Verification Logic ---
+			expectedServers := getExpectedServers(tc.pattern)
+			actualServers := make(map[string]bool)
+
+			// Parse the client output to find which servers returned a real match.
+			// A real match is one that doesn't include the "no matches" message from the server.
+			blocks := strings.Split(string(output), "--- Results from ")
+			for _, block := range blocks[1:] { // Skip any text before the first delimiter
+				if len(block) == 0 {
+					continue
+				}
+				// Extract hostname from a line like "fa25-cs425-7801.cs.illinois.edu:43000 ---\n..."
+				parts := strings.Fields(block)
+				if len(parts) == 0 {
+					continue
+				}
+				addrWithPort := parts[0]
+				hostname := strings.Split(addrWithPort, ":")[0]
+
+				if !strings.Contains(block, "Grep ran successfully but found no matches.") {
+					actualServers[hostname] = true
 				}
 			}
-			if matches != tc.expectedCount {
-				t.Errorf("Expected pattern '%s' to be found on %d servers, but found on %d", tc.pattern, tc.expectedCount, matches)
+
+			// Compare the set of expected servers with the actual servers.
+			var missingServers []string
+			for server := range expectedServers {
+				if !actualServers[server] {
+					missingServers = append(missingServers, server)
+				}
+			}
+
+			var unexpectedServers []string
+			for server := range actualServers {
+				if !expectedServers[server] {
+					unexpectedServers = append(unexpectedServers, server)
+				}
+			}
+
+			// Report a detailed error if there's any discrepancy.
+			if len(missingServers) > 0 || len(unexpectedServers) > 0 {
+				var errorMsg strings.Builder
+				errorMsg.WriteString(fmt.Sprintf("Mismatch for pattern '%s':\n", tc.pattern))
+				if len(missingServers) > 0 {
+					errorMsg.WriteString(fmt.Sprintf("    - Expected pattern BUT DID NOT FIND on: %s\n", strings.Join(missingServers, ", ")))
+				}
+				if len(unexpectedServers) > 0 {
+					errorMsg.WriteString(fmt.Sprintf("    - Found pattern UNEXPECTEDLY on: %s\n", strings.Join(unexpectedServers, ", ")))
+				}
+				t.Error(errorMsg.String())
 			}
 		})
 	}
@@ -88,7 +154,7 @@ func setupLogFiles(t *testing.T) {
 	for i, addr := range serverAddresses {
 		// Generate the log content.
 		var contentBuilder strings.Builder
-		contentBuilder.WriteString("THIS_IS_IN_EVERY_LOG\n")
+		contentBuilder.WriteString("THIS_IS_IN_EVERY_LOG_HELLO\n")
 		contentBuilder.WriteString("COMMON_PATTERN_IN_ALL_LOGS\n")
 		if i < 5 {
 			contentBuilder.WriteString("SOMEWHAT_FREQUENT_PATTERN\n")
@@ -113,17 +179,13 @@ func setupLogFiles(t *testing.T) {
 		go func(address, content string) {
 			defer wg.Done()
 
-			// Construct the full user@host address
 			fullAddress := fmt.Sprintf("%s@%s", remoteUser, address)
-
-			// Derive an id from the hostname suffix (e.g. fa25-cs425-7801... -> "7801")
 			id := address
 			if idx := strings.LastIndex(address, "-"); idx != -1 {
 				part := address[idx+1:]
 				if dot := strings.Index(part, "."); dot != -1 {
 					part = part[:dot]
 				}
-				// use last two digits (e.g., "7801" -> "01", "7810" -> "10")
 				if len(part) >= 2 {
 					id = part[len(part)-2:]
 				} else {
@@ -132,7 +194,6 @@ func setupLogFiles(t *testing.T) {
 			}
 
 			remotePath := fmt.Sprintf("mp1/server/test_vm%s.log", id)
-			// Create dirs if needed and write the file using a heredoc to preserve newlines safely.
 			remoteCmd := fmt.Sprintf("mkdir -p mp1/server && cat > %s <<'EOF'\n%s\nEOF", remotePath, content)
 
 			cmd := exec.Command("ssh",
@@ -143,10 +204,8 @@ func setupLogFiles(t *testing.T) {
 				remoteCmd,
 			)
 
-			// Capture stderr for better debugging
 			var stderr strings.Builder
 			cmd.Stderr = &stderr
-
 			err := cmd.Run()
 			if err != nil {
 				t.Logf("Failed to create log file on %s: %v. Stderr: %s", address, err, stderr.String())
