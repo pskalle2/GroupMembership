@@ -1,6 +1,13 @@
 #!/bin/bash
 
-# Server addresses from your test file
+if [ $# -lt 1 ]; then
+    echo "Usage: $0 <remote_username>"
+    echo "Enter your netid"
+    exit 1
+fi
+
+REMOTE_USER="$1"
+
 SERVERS=(
     "fa25-cs425-7801.cs.illinois.edu"
     "fa25-cs425-7802.cs.illinois.edu"
@@ -14,11 +21,6 @@ SERVERS=(
     "fa25-cs425-7810.cs.illinois.edu"
 )
 
-# Your remote username (replace with your own if different)
-# The test file uses "pskalle2"
-REMOTE_USER="pskalle2"
-
-# Path to the server code on your local machine
 LOCAL_SERVER_PATH="./server"
 
 for SERVER in "${SERVERS[@]}"
@@ -26,10 +28,7 @@ do
     echo "Deploying and starting server on $SERVER..."
     FULL_ADDRESS="$REMOTE_USER@$SERVER"
 
-    # Copy the server directory to the remote machine
     scp -r "$LOCAL_SERVER_PATH" "$FULL_ADDRESS:~/"
-
-    # SSH into the remote machine and run the server in the background
     ssh "$FULL_ADDRESS" "cd ~/server && go run server.go > server.log 2>&1 &"
 
     echo "Server started on $SERVER"
