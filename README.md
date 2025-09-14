@@ -20,7 +20,7 @@ Now, the server.go files should be running on all 10 VMs. You can proceed to doi
 
 ## Testing
 
-Run the following command from your local machine terminal in the MP1 directory:
+Run the following command from your local machine terminal in the MP1 directory.
 Your netid is required for the remoteUser parameter and numVMs defaults to 10 if no value is given.
 ```
 go test -v -count=1 ./tests -remoteUser=<netid> -numVMs=<int>
