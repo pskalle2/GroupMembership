@@ -59,9 +59,14 @@ func TestDistributedGrep(t *testing.T) {
 			}
 
 			// Verify the output.
-			actualCount := strings.Count(string(output), "--- Results from")
-			if actualCount != tc.expectedCount {
-				t.Errorf("Expected pattern '%s' to be found on %d servers, but found on %d", tc.pattern, tc.expectedCount, actualCount)
+			matches := 0
+			for block := range strings.SplitSeq(string(output), "--- Results from") {
+				if strings.Contains(block, tc.pattern) {
+					matches++
+				}
+			}
+			if matches != tc.expectedCount {
+				t.Errorf("Expected pattern '%s' to be found on %d servers, but found on %d", tc.pattern, tc.expectedCount, matches)
 			}
 		})
 	}
@@ -75,7 +80,7 @@ func setupLogFiles(t *testing.T) {
 		t.Fatalf("Failed to get user home directory: %v", err)
 	}
 	keyPath := filepath.Join(homeDir, ".ssh", "id_ed25519")
-	
+
 	// Define the remote username
 	remoteUser := "pskalle2"
 
@@ -107,23 +112,37 @@ func setupLogFiles(t *testing.T) {
 		wg.Add(1)
 		go func(address, content string) {
 			defer wg.Done()
-			
+
 			// Construct the full user@host address
 			fullAddress := fmt.Sprintf("%s@%s", remoteUser, address)
 
-			// THE FIX IS HERE:
-			// We add two options to the ssh command:
-			// 1. "-o StrictHostKeyChecking=no": Automatically accept the server's host key.
-			// 2. "-o UserKnownHostsFile=/dev/null": Prevents cluttering your known_hosts file.
-			// We also now use `fullAddress` which includes the username.
+			// Derive an id from the hostname suffix (e.g. fa25-cs425-7801... -> "7801")
+			id := address
+			if idx := strings.LastIndex(address, "-"); idx != -1 {
+				part := address[idx+1:]
+				if dot := strings.Index(part, "."); dot != -1 {
+					part = part[:dot]
+				}
+				// use last two digits (e.g., "7801" -> "01", "7810" -> "10")
+				if len(part) >= 2 {
+					id = part[len(part)-2:]
+				} else {
+					id = "0" + part
+				}
+			}
+
+			remotePath := fmt.Sprintf("mp1/server/test_vm%s.log", id)
+			// Create dirs if needed and write the file using a heredoc to preserve newlines safely.
+			remoteCmd := fmt.Sprintf("mkdir -p mp1/server && cat > %s <<'EOF'\n%s\nEOF", remotePath, content)
+
 			cmd := exec.Command("ssh",
 				"-i", keyPath,
 				"-o", "StrictHostKeyChecking=no",
 				"-o", "UserKnownHostsFile=/dev/null",
 				fullAddress,
-				"echo '"+content+"' > /tmp/test.log",
+				remoteCmd,
 			)
-			
+
 			// Capture stderr for better debugging
 			var stderr strings.Builder
 			cmd.Stderr = &stderr
