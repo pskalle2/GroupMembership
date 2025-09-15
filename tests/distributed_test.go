@@ -1,35 +1,39 @@
 package tests
 
 import (
+	"bufio" 
+	"flag"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
-	"flag"
-	"strconv"
 )
 
 var numVMs = flag.Int("numVMs", 10, "number of VMs to test")
 var remoteUser = flag.String("remoteUser", "", "remote SSH username (required)")
 
-
 var serverAddresses []string
 
 func TestMain(m *testing.M) {
 	flag.Parse()
-	if *remoteUser == "" {
-        fmt.Fprintln(os.Stderr, "Error: -remoteUser flag is required. Specify your remote SSH username (your netid).")
-        os.Exit(2)
-    }
 
+	// Validate command flags
+	if *remoteUser == "" {
+		fmt.Fprintln(os.Stderr, "Error: -remoteUser flag is required. Specify your remote SSH username (your netid).")
+		os.Exit(2)
+	}
+
+	// Ensure at least 5 VMs are used
 	if *numVMs < 5 {
 		fmt.Fprintln(os.Stderr, "Error: -numVMs flag must be at least 5.")
 		os.Exit(2)
 	}
 
+	// Initialize server addresses based on numVMs
 	serverAddresses = make([]string, *numVMs)
 	for i := 0; i < *numVMs; i++ {
 		vmNum := strconv.Itoa(i + 1)
@@ -41,12 +45,12 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-
 // A map to hold the log content for each server.
 var logFileContents = make(map[string]string)
 
-// getExpectedServers returns a set of hostnames that should contain the given pattern.
-// This is the source of truth for our tests.
+/* getExpectedServers returns a set of hostnames that should contain the given pattern.
+This is the source of truth for our tests.
+*/
 func getExpectedServers(pattern string) map[string]bool {
 	expected := make(map[string]bool)
 	switch pattern {
@@ -61,7 +65,7 @@ func getExpectedServers(pattern string) map[string]bool {
 			expected[serverAddresses[i]] = true // First 5 servers
 		}
 	case "UNIQUE_TO_LOG_1":
-		expected[serverAddresses[0]] = true // Corresponds to vm-01
+		expected[serverAddresses[0]] = true // Corresponds to the first vm
 	case "PATTERN_IN_FIRST_THREE":
 		for i := 0; i < 3; i++ {
 			expected[serverAddresses[i]] = true // First 3 servers
@@ -74,10 +78,9 @@ func getExpectedServers(pattern string) map[string]bool {
 
 // TestDistributedGrep is the main test function.
 func TestDistributedGrep(t *testing.T) {
-	// Step 1: Generate and distribute log files to all servers.
 	setupLogFiles(t)
 
-	// Step 2: Define the test cases.
+	// Test Cases Definition
 	testCases := []struct {
 		name    string
 		pattern string
@@ -91,11 +94,12 @@ func TestDistributedGrep(t *testing.T) {
 		{"Pattern not found", "THIS_PATTERN_DOES_NOT_EXIST"},
 	}
 
-	// Step 3: Run the test cases.
+	// This is where tests cases are ran.
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			clientPath := "../client/client.go"
 			cmd := exec.Command("go", "run", clientPath, strconv.Itoa(*numVMs), tc.pattern)
+			cmd.Stdin = strings.NewReader("q\n")
 			output, err := cmd.CombinedOutput()
 			if err != nil {
 				t.Fatalf("Failed to execute client: %v\nOutput:\n%s", err, string(output))
@@ -104,22 +108,28 @@ func TestDistributedGrep(t *testing.T) {
 			expectedServers := getExpectedServers(tc.pattern)
 			actualServers := make(map[string]bool)
 
-			// Parse the client output to find which servers returned a real match.
-			// A real match is one that doesn't include the "no matches" message from the server.
-			blocks := strings.Split(string(output), "--- Results from ")
-			for _, block := range blocks[1:] { // Skip any text before the first delimiter
-				if len(block) == 0 {
-					continue
+			scanner := bufio.NewScanner(strings.NewReader(string(output)))
+			for scanner.Scan() {
+				line := scanner.Text()
+				parts := strings.Split(line, ":")
+				if len(parts) < 3 {
+					continue // Not a valid result line.
 				}
-				// Extract hostname from a line
-				parts := strings.Fields(block)
-				if len(parts) == 0 {
-					continue
-				}
-				addrWithPort := parts[0]
-				hostname := strings.Split(addrWithPort, ":")[0]
 
-				if !strings.Contains(block, "Grep ran successfully but found no matches.") {
+				hostname := parts[0]
+				countPart := strings.TrimSpace(parts[2])
+				countFields := strings.Fields(countPart)
+				if len(countFields) < 1 {
+					continue
+				}
+
+				count, err := strconv.Atoi(countFields[0])
+				if err != nil {
+					continue // Could not parse the number.
+				}
+
+				// A count > 0 indicates the pattern was found on that server.
+				if count > 0 {
 					actualServers[hostname] = true
 				}
 			}
@@ -131,6 +141,7 @@ func TestDistributedGrep(t *testing.T) {
 					missingServers = append(missingServers, server)
 				}
 			}
+			
 
 			var unexpectedServers []string
 			for server := range actualServers {
@@ -157,7 +168,6 @@ func TestDistributedGrep(t *testing.T) {
 
 // setupLogFiles generates log content and distributes it to the servers.
 func setupLogFiles(t *testing.T) {
-	// Get the path to the user's private SSH key.
 	homeDir, err := os.UserHomeDir()
 	if err != nil {
 		t.Fatalf("Failed to get user home directory: %v", err)
@@ -166,7 +176,8 @@ func setupLogFiles(t *testing.T) {
 
 	var wg sync.WaitGroup
 	for i, addr := range serverAddresses {
-		// Generate the log content.
+		
+		// Generate the log files.
 		var contentBuilder strings.Builder
 		contentBuilder.WriteString("THIS_IS_IN_EVERY_LOG\n")
 		contentBuilder.WriteString("COMMON_PATTERN_IN_ALL_LOGS\n")
