@@ -42,4 +42,4 @@ The second command, which directly runs the client, may seem complicated so here
 - [grep_options]: Takes in any of the standard grep flags, like -e, -c, -n, etc.
 - "search_pattern": The grep search pattern that you are looking for.
 
-After running this command, the terminal should display the output from the grep query on all 10 VMs. You will see the VM names, as well as the corresponding log files and output for each VM (or error message for that VM if there are no log files or the server is not running).
+After running this command, the terminal should display the number of lines from the grep output on each VM, followed by the total numnumber of matching lines summed across all VMs. Then, you have the option to input the numbers of the VMs in a space separated list (i.e. 1 3 9 10) of which you would like to display the output lines of. This loop will continue until you choose to quit by entering "q", at which point you exit.
