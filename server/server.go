@@ -1,53 +1,51 @@
-package main //tells compiler that this is an executable package
+package main
 
 import (
-	"fmt"                 //string formatting and printing
-	"log"                 //logging
-	"net"                 //for TCP connections
-	"net/rpc"             //RPC package
-	"os/exec"             //to execute shell commands
-	"path/filepath"       //work with file paths
-	"strings"             //string manipulation
+	"fmt" 
+	"log" 
+	"net" 
+	"net/rpc" 
+	"os/exec" 
+	"path/filepath" 
+	"strings" 
 )
 
-// GrepReq defines the structure for a grep request. Allows client to send any option of grep arguments.
+// GrepReq defines the structure for a grep request sent by a client.
 type GrepReq struct {
 	SearchPattern []string
 }
 
-// GrepResp defines the structure for a grep response.
+// GrepResp defines the structure for a grep response to send back to the client.
 type GrepResp struct {
-	Result string
+	Lines []string
 }
 
-// GrepRPCService defines a struct that the methods of the net/rpc package can be associated with.
+// GrepRPCService defines the struct to use RPC methods on.
 type GrepRPCService struct{}
 
 /* func (g *GrepRPCService) Grep(...): This function will take in data from the client and fill the
-GrepReq struct with this data. Then, the function will fill the GrepResp struct with the output of
-the grep command, and will use net/rpc to send the response back to the client.
+the grep command, and will use RPCs to send the response back to the client.
 */
 func (g *GrepRPCService) Grep(req *GrepReq, res *GrepResp) error {
-	logFiles, err := filepath.Glob("*.log") //Finds all log files in the current directory.
-
-	//Stops execution of this function if there is an error with finding log files.
+	logFiles, err := filepath.Glob("*.log") // Finds all log files in the current directory.
+	
+	// Stops execution of this function if there is an error with finding log files.
 	if err != nil {
-		res.Result = fmt.Sprintf("Error finding log files: %v", err)
-		return err
+		return fmt.Errorf("error finding log files: %w", err)
 	}
 
-	//Stops execution of this function if no log files can be found.
+	// Stops execution of this function if no log files can be found.
 	if len(logFiles) == 0 {
-		res.Result = "No log files matching '*.log' found."
+		res.Lines = []string{}
 		return nil
 	}
 
 	/* Iterates over each log file and executes the grep command with the provided search pattern from
 	the client. Accumulates the output for each log file, and stores in the results slice.
 	*/
-	var results []string
-	for _, logFile := range logFiles { 
-		args := append(req.SearchPattern, logFile) 
+	var allMatchingLines []string
+	for _, logFile := range logFiles {
+		args := append(req.SearchPattern, logFile)
 		cmd := exec.Command("grep", args...)
 		output, err := cmd.CombinedOutput()
 
@@ -55,36 +53,31 @@ func (g *GrepRPCService) Grep(req *GrepReq, res *GrepResp) error {
 		For other errors, we log them in the results slice and move on.
 		*/
 		if err != nil {
-			if exitError, ok := err.(*exec.ExitError); ok {
-				if exitError.ExitCode() == 1 {
-					continue
-				}
-			} else {
-				errorMsg := fmt.Sprintf("Error executing grep on %s: %v\n%s", logFile, err, string(output))
-				results = append(results, errorMsg)
+			if exitError, ok := err.(*exec.ExitError); ok && exitError.ExitCode() == 1 {
+				continue
 			}
+			log.Printf("Error executing grep on %s: %v\nOutput: %s", logFile, err, string(output))
 			continue
 		}
 
-		// If there is output, it is formatted with the filename and appended to the results slice.
-		if len(output) > 0 {
-			results = append(results, fmt.Sprintf("--- %s ---\n%s", logFile, string(output)))
+		// Split grep output into individual lines and add to the results slice.
+		lines := strings.Split(string(output), "\n")
+		for _, line := range lines {
+			if line != "" {
+				allMatchingLines = append(allMatchingLines, line)
+			}
 		}
 	}
 
-	/* Joins all results into a single string separated by newlines and populates the response struct. If no results, 
-	sends a message indicating no matches found. nil is returned to indicate successful completion of the RPC call.
-	*/
-	if len(results) > 0 {
-		res.Result = strings.Join(results, "\n")
-	} else {
-		res.Result = "Grep ran successfully but found no matches."
-	}
+	// Set the response lines to the accumulated matching lines to be sent back to the client.
+	res.Lines = allMatchingLines
 	return nil
 }
 
-/* func main(): This function sets up the RPC server, registers the GrepRPCService with the RPC server, and starts 
-listening for incoming connections on port 43000.
+
+/*
+func main(): This function sets up the RPC server, registers the GrepRPCService with the RPC server, and starts
+listening for incoming connections on port 60000.
 */
 func main() {
 	serve_ := rpc.NewServer()
@@ -92,11 +85,11 @@ func main() {
 	if serverSetupErr != nil {
 		log.Fatalf("Error registering RPC service: %v", serverSetupErr)
 	}
-	listen_, listenErr := net.Listen("tcp", ":43000")
+	listen_, listenErr := net.Listen("tcp", ":60000")
 	if listenErr != nil {
 		log.Fatalf("Error starting listener: %v", listenErr)
 	}
-	defer listen_.Close() //Ensures the listener is closed when main terminates.
-	log.Println("Server is listening on port 43000...")
-	serve_.Accept(listen_) //Starts infinite loop to wait for incoming connections and serves requests.
+	defer listen_.Close() // Ensures the listener is closed when main terminates.
+	log.Println("Server is listening on port 60000...")
+	serve_.Accept(listen_) // Starts infinite loop to wait for incoming connections and serves requests.
 }
