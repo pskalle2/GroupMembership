@@ -20,12 +20,15 @@ type GrepResp struct {
 	Result string
 }
 
+// Entry point of the client application. Takes in the number of servers and grep arguments from command line and queries all servers concurrently.
 func main() {
 	if len(os.Args) < 3 {
 		log.Fatalf("Usage: go run client.go <n> <grep_options_and_pattern>")
 	}
 	n, err := strconv.Atoi(os.Args[1])
 	grepArgs := os.Args[2:]
+
+	// Validating command line arguments
 	if err != nil {
 		log.Fatalf("Invalid number provided for n: %v", err)
 	}
@@ -69,7 +72,6 @@ func main() {
 				return
 			}
 
-			// Print the result if there is any output.
 			if response.Result != "" {
 				fmt.Printf("--- Results from %s ---\n%s\n", address, response.Result)
 			}
